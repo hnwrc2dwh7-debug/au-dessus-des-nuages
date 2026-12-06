@@ -40,6 +40,54 @@
   let searchAbort = null;
   let queryVersion = 0;
   let mapReady = false;
+  const settingsKey = 'nuages-reglages-v1';
+  const defaults = {opacity: 60, showPeaks: true, reduceMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches};
+  let settings = {...defaults};
+  try {
+    const storedSettings = JSON.parse(localStorage.getItem(settingsKey) || '{}');
+    if (Number.isFinite(storedSettings.opacity)) settings.opacity = Math.max(0, Math.min(90, Math.round(storedSettings.opacity / 5) * 5));
+    if (typeof storedSettings.showPeaks === 'boolean') settings.showPeaks = storedSettings.showPeaks;
+    if (typeof storedSettings.reduceMotion === 'boolean') settings.reduceMotion = storedSettings.reduceMotion;
+  } catch (error) { console.warn('Réglages indisponibles :', error); }
+  function updateSettings(save = false) {
+    $('#fog-opacity').value = String(settings.opacity);
+    $('#opacity-output').value = `${settings.opacity} %`;
+    $('#fog-opacity').style.setProperty('--progress', `${settings.opacity / 90 * 100}%`);
+    $('#show-peaks').checked = settings.showPeaks;
+    $('#reduce-motion').checked = settings.reduceMotion;
+    document.documentElement.dataset.reduceMotion = String(settings.reduceMotion);
+    if (save) {
+      try { localStorage.setItem(settingsKey, JSON.stringify(settings)); }
+      catch (error) { console.warn('Impossible de conserver les réglages :', error); }
+    }
+    updateMarkers();
+    if (map) map.triggerRepaint();
+  }
+  let installPrompt = null;
+  const favoritesKey = 'nuages-favoris-v1';
+  let favorites = [];
+  try {
+    const stored = JSON.parse(localStorage.getItem(favoritesKey) || '[]');
+    if (Array.isArray(stored)) favorites = stored.filter(place => place && typeof place.id === 'string' && typeof place.name === 'string' && typeof place.subtitle === 'string' && Array.isArray(place.center) && place.center.length === 2 && place.center.every(Number.isFinite) && ['zoom','pitch','bearing','fog'].every(key => Number.isFinite(place[key]))).slice(0, 30);
+  } catch (error) { console.warn('Favoris indisponibles :', error); }
+  function updateFavoriteButton() {
+    const saved = favorites.some(place => place.id === selected.id);
+    const button = $('#save-place');
+    button.setAttribute('aria-pressed', String(saved));
+    button.setAttribute('aria-label', saved ? 'Retirer ce lieu des favoris' : 'Enregistrer ce lieu dans mes favoris');
+    button.title = saved ? 'Retirer des favoris' : 'Enregistrer dans mes favoris';
+  }
+  function toggleFavorite() {
+    const index = favorites.findIndex(place => place.id === selected.id);
+    const next = index === -1 ? [selected, ...favorites].slice(0, 30) : favorites.filter(place => place.id !== selected.id);
+    try {
+      localStorage.setItem(favoritesKey, JSON.stringify(next));
+      favorites = next;
+      updateFavoriteButton();
+    } catch (error) {
+      alert('Impossible d’enregistrer ce lieu sur cet appareil. Vérifiez les réglages de stockage du navigateur.');
+    }
+  }
 
   function scenario() {
     const h = Number(hour.value);
@@ -82,7 +130,7 @@
     const zoom = map ? map.getZoom() : 0;
     const occupied = [];
     markerList.forEach(({ element, altitude, coordinates }) => {
-      let visible = altitude > fogAltitude && zoom >= 7.8;
+      let visible = settings.showPeaks && altitude > fogAltitude && zoom >= 7.8;
       if (visible && map) {
         const point = map.project(coordinates);
         visible = point.x > -80 && point.x < map.getContainer().clientWidth + 80 && point.y > -30 && point.y < map.getContainer().clientHeight + 40;
@@ -105,9 +153,10 @@
   function moveTo(place) {
     selected = place;
     $('#place-name').textContent = place.name;
+    updateFavoriteButton();
     updateScenario();
     if (map) {
-      map.flyTo({center: place.center, zoom: place.zoom, pitch: place.pitch, bearing: place.bearing, duration: 1800, essential: true});
+      map.flyTo({center: place.center, zoom: place.zoom, pitch: place.pitch, bearing: place.bearing, duration: settings.reduceMotion ? 0 : 1800, essential: true});
       updatePitchButton(place.pitch);
     }
   }
@@ -126,9 +175,9 @@
         this.map = mapInstance;
         const vertex = `attribute vec3 a_pos; uniform mat4 u_matrix; varying vec2 v_pos;
           void main() { v_pos = a_pos.xy; gl_Position = u_matrix * vec4(a_pos, 1.0); }`;
-        const fragment = `precision mediump float; varying vec2 v_pos;
+        const fragment = `precision mediump float; varying vec2 v_pos; uniform float u_opacity;
           void main() { float pattern = sin(v_pos.x * 14000.0) * sin(v_pos.y * 15000.0);
-          gl_FragColor = vec4(0.96, 0.985, 0.965, 0.62 + pattern * 0.025); }`;
+          gl_FragColor = vec4(0.96, 0.985, 0.965, clamp(u_opacity * (1.0 + pattern * 0.04), 0.0, 1.0)); }`;
         const compile = (type, source) => {
           const shader = gl.createShader(type);
           gl.shaderSource(shader, source);
@@ -146,9 +195,11 @@
         this.buffer = gl.createBuffer();
       },
       render(gl, matrix) {
-        // Altitude is converted at the view latitude; this keeps the height
-        // accurate where the user is looking, including overseas territories.
-        const altitude = maplibregl.MercatorCoordinate.fromLngLat(this.map.getCenter(), fogAltitude).z;
+        // MapLibre GL JS 4.7.1 draws custom layers relative to the terrain
+        // elevation at the camera centre. Compensate that offset so that the
+        // simulated top is an elevation above sea level, not above the valley.
+        const centerElevation = this.map.transform.elevation || 0;
+        const altitude = maplibregl.MercatorCoordinate.fromLngLat(this.map.getCenter(), fogAltitude - centerElevation).z;
         const center = this.map.getCenter();
         const west = center.lng - 25, east = center.lng + 25;
         const south = Math.max(-85, center.lat - 20), north = Math.min(85, center.lat + 20);
@@ -161,6 +212,7 @@
         gl.enableVertexAttribArray(position);
         gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 0, 0);
         gl.uniformMatrix4fv(gl.getUniformLocation(this.program, 'u_matrix'), false, matrix);
+        gl.uniform1f(gl.getUniformLocation(this.program, 'u_opacity'), settings.opacity / 100);
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.enable(gl.DEPTH_TEST);
@@ -187,8 +239,8 @@
         style: {
           version: 8,
           sources: {
-            satellite: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 18, attribution: 'Imagerie © Esri, Maxar, Earthstar Geographics et contributeurs' },
-            terrain: { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 15, encoding: 'terrarium', attribution: 'Relief © AWS Terrain Tiles' }
+            satellite: { type: 'raster', tiles: ['https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg'], tileSize: 256, maxzoom: 18, attribution: 'Photographies aériennes © IGN, Géoplateforme' },
+            terrain: { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 15, encoding: 'terrarium', attribution: 'Relief : Mapzen / AWS, Copernicus EU-DEM, USGS et NOAA · <a href="credits.html">Crédits</a>' }
           },
           layers: [{ id: 'satellite', type: 'raster', source: 'satellite', paint: {'raster-fade-duration': 150} }]
         },
@@ -251,6 +303,7 @@
     const icon = document.createElement('span'); icon.className = 'option-icon'; icon.innerHTML = '<svg aria-hidden="true"><use href="#i-mountain"/></svg>';
     const copy = document.createElement('span'); copy.className = 'option-copy';
     const name = document.createElement('strong'); name.textContent = place.name;
+    if (favorites.some(saved => saved.id === place.id)) { const star = document.createElement('span'); star.className = 'saved-label'; star.textContent = '★'; name.append(star); }
     const subtitle = document.createElement('small'); subtitle.textContent = place.subtitle;
     copy.append(name, subtitle);
     const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); arrow.setAttribute('aria-hidden', 'true');
@@ -270,7 +323,8 @@
     return 400;
   }
   async function searchPlaces(query, version) {
-    const matching = places.filter(place => normalize(`${place.name} ${place.subtitle}`).includes(normalize(query)));
+    const allLocal = [...favorites, ...places.filter(place => !favorites.some(saved => saved.id === place.id))];
+    const matching = allLocal.filter(place => normalize(`${place.name} ${place.subtitle}`).includes(normalize(query)));
     if (query.length < 3) {
       showPlaces(query ? matching : places, query ? 'LIEUX SUGGÉRÉS' : 'NOS LIEUX À EXPLORER', 'Recherchez aussi une commune partout en France.');
       return;
@@ -279,7 +333,7 @@
     searchAbort = new AbortController();
     showPlaces(matching, 'RECHERCHE EN FRANCE', 'Recherche des communes…');
     try {
-      const response = await fetch(`https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(query)}&type=municipality&limit=5`, {signal: searchAbort.signal});
+      const response = await fetch(`https://data.geopf.fr/geocodage/search/?q=${encodeURIComponent(query)}&type=municipality&limit=5`, {signal: searchAbort.signal});
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
       if (version !== queryVersion) return;
@@ -300,7 +354,8 @@
     clearTimeout(searchTimer); queryVersion++;
     if (searchAbort) searchAbort.abort();
     $('#place-search').value = '';
-    showPlaces(places, 'NOS LIEUX À EXPLORER', 'Recherchez aussi une commune partout en France.');
+    const unsaved = places.filter(place => !favorites.some(saved => saved.id === place.id));
+    showPlaces([...favorites, ...unsaved], favorites.length ? 'FAVORIS EN PREMIER · AUTRES LIEUX' : 'NOS LIEUX À EXPLORER', favorites.length ? 'Vos favoris sont conservés sur cet appareil.' : 'Recherchez aussi une commune partout en France.');
     placesDialog.showModal();
   });
   $('#place-search').addEventListener('input', (event) => {
@@ -310,17 +365,48 @@
     const version = queryVersion;
     searchTimer = setTimeout(() => searchPlaces(query, version), query.length >= 3 ? 650 : 0);
   });
+  const settingsDialog = $('#settings-dialog');
+  $('#open-settings').addEventListener('click', () => settingsDialog.showModal());
+  $('#fog-opacity').addEventListener('input', event => { settings.opacity = Number(event.target.value); updateSettings(true); });
+  $('#show-peaks').addEventListener('change', event => { settings.showPeaks = event.target.checked; updateSettings(true); });
+  $('#reduce-motion').addEventListener('change', event => { settings.reduceMotion = event.target.checked; updateSettings(true); });
+  $('#reset-settings').addEventListener('click', () => { settings = {...defaults}; updateSettings(true); });
+  const installDialog = $('#install-dialog');
+  $('#install-link').addEventListener('click', () => installDialog.showModal());
+  $('#save-place').addEventListener('click', toggleFavorite);
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault(); installPrompt = event; $('#native-install').hidden = false;
+  });
+  $('#native-install').addEventListener('click', async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    await installPrompt.userChoice;
+    installPrompt = null; $('#native-install').hidden = true;
+  });
+  window.addEventListener('appinstalled', () => { installPrompt = null; $('#native-install').hidden = true; });
   $('#about-badge').addEventListener('click', () => aboutDialog.showModal());
   $('#about-link').addEventListener('click', () => aboutDialog.showModal());
   document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => document.getElementById(button.dataset.close).close()));
-  [placesDialog, aboutDialog].forEach(dialog => dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); }));
+  [placesDialog, aboutDialog, installDialog, settingsDialog].forEach(dialog => dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); }));
   $('#zoom-in').addEventListener('click', () => map?.zoomIn());
   $('#zoom-out').addEventListener('click', () => map?.zoomOut());
-  $('#reset-view').addEventListener('click', () => { if (map) map.flyTo({center:selected.center, zoom:selected.zoom, pitch:selected.pitch, bearing:selected.bearing, duration:1200}); });
-  $('#toggle-pitch').addEventListener('click', () => { if (map) map.easeTo({pitch:map.getPitch() > 20 ? 0 : 58, duration:600}); });
+  $('#reset-view').addEventListener('click', () => { if (map) map.flyTo({center:selected.center, zoom:selected.zoom, pitch:selected.pitch, bearing:selected.bearing, duration: settings.reduceMotion ? 0 : 1200}); });
+  $('#toggle-pitch').addEventListener('click', () => { if (map) map.easeTo({pitch:map.getPitch() > 20 ? 0 : 58, duration:settings.reduceMotion ? 0 : 600}); });
   hour.addEventListener('input', updateScenario);
   window.addEventListener('resize', refreshPadding);
   if (document.fonts) document.fonts.ready.then(refreshPadding);
+  function updateConnectivity() {
+    $('#offline-banner').hidden = navigator.onLine;
+    if (!navigator.onLine) $('#map-loading').hidden = true;
+  }
+  window.addEventListener('online', updateConnectivity);
+  window.addEventListener('offline', updateConnectivity);
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Mode hors connexion indisponible :', error)));
+  }
   setupMap();
+  updateSettings();
+  updateFavoriteButton();
+  updateConnectivity();
   updateScenario();
 })();
