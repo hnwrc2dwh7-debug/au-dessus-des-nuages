@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#183c36">
+  <meta name="description" content="Explorez le relief et imaginez où passer au-dessus du brouillard. Une simulation interactive, pas une prévision météo.">
+  <title>Au-dessus des nuages — Explorer le relief</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+ <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></symbol>
+ <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 17.5H6a3.5 3.5 0 0 1-.2-7A6.2 6.2 0 0 1 17.7 9a4.25 4.25 0 0 1 .3 8.5H7Z"/><path d="M5 20.5h14"/></symbol>
+ <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.2 15.4A8.3 8.3 0 0 1 8.6 3.8 8.4 8.4 0 1 0 20.2 15.4Z"/></symbol>
+ <symbol id="i-pin" viewBox="0 0 24 24"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/></symbol>
+ <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+ <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></symbol>
+ <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+ <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.4 8.6-2 4.8-4.8 2 2-4.8 4.8-2Z"/></symbol>
+ <symbol id="i-layers" viewBox="0 0 24 24"><path d="m3 9 9-5 9 5-9 5-9-5Zm0 4 9 5 9-5M3 17l9 5 9-5"/></symbol>
+ <symbol id="i-mountain" viewBox="0 0 24 24"><path d="m2 19 6.5-11 3.2 5 2.8-4L22 19H2Z"/><path d="m6.8 10.8 1.7 1.1 1.5-1"/></symbol>
+ <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></symbol>
+ <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></symbol>
+</svg>
+<main class="app">
+  <div id="map" aria-label="Carte satellite et relief en trois dimensions"></div>
+  <div class="map-vignette" aria-hidden="true"></div>
+  <header class="topbar">
+    <div class="brand" aria-label="Au-dessus des nuages">
+      <span class="brand-mark" aria-hidden="true"><svg><use href="#i-sun"/></svg><span></span></span>
+      <div class="brand-copy"><strong>au-dessus <em>des nuages</em></strong><small>LE SOLEIL EST PEUT-ÊTRE PLUS HAUT</small></div>
+    </div>
+    <button class="simulation-badge" id="about-badge" type="button"><span></span> SIMULATION <svg><use href="#i-info"/></svg></button>
+  </header>
+
+  <div class="search-wrap">
+    <button id="open-places" class="place-trigger" type="button" aria-haspopup="dialog">
+      <span class="place-icon"><svg><use href="#i-pin"/></svg></span>
+      <span class="place-copy"><small>EXPLORER UN LIEU</small><strong id="place-name">Mâcon &amp; le Mâconnais</strong></span>
+      <svg class="trigger-arrow"><use href="#i-chevron"/></svg>
+    </button>
+  </div>
+
+  <div class="map-controls" aria-label="Commandes de la carte">
+    <div class="control-group"><button id="zoom-in" type="button" aria-label="Zoom avant">+</button><button id="zoom-out" type="button" aria-label="Zoom arrière">−</button></div>
+    <button class="map-control" id="reset-view" type="button" aria-label="Recentrer la vue" title="Recentrer la vue"><svg><use href="#i-compass"/></svg></button>
+    <button class="map-control dimension" id="toggle-pitch" type="button" aria-label="Passer en vue de dessus" title="Changer l’inclinaison">3D</button>
+  </div>
+  <div class="map-caption"><span class="caption-dot"></span> RELIEF 3D <span class="caption-divider"></span> Deux doigts pour tourner et incliner</div>
+  <div class="map-error" id="map-error" role="status" hidden><strong>La carte ne s’affiche pas.</strong> Vérifiez votre connexion, puis rechargez la page.</div>
+  <div class="map-loading" id="map-loading"><span></span> Chargement du relief…</div>
+
+  <section class="sheet" aria-labelledby="sheet-title">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-heading">
+      <div><p class="kicker">IMAGINONS LA JOURNÉE</p><h1 id="sheet-title">Chercher le <em>soleil.</em></h1></div>
+      <div class="heading-sun" aria-hidden="true"><svg><use href="#i-sun"/></svg></div>
+    </div>
+    <div class="fog-card">
+      <div class="fog-icon" aria-hidden="true"><svg><use href="#i-cloud"/></svg></div>
+      <div class="fog-label"><strong>Sommet du brouillard</strong><span>Altitude simulée</span></div>
+      <div class="fog-value"><span>environ</span><strong id="fog-altitude">400 <small>m</small></strong></div>
+    </div>
+    <div class="sky-status" id="sky-status" aria-live="polite">
+      <span class="sky-icon"><svg id="sky-svg"><use href="#i-sun"/></svg></span>
+      <span class="sky-copy"><strong id="sky-title">Soleil possible au-dessus</strong><span id="sky-description">Si aucun nuage ne le masque</span></span>
+      <span class="sky-bullet"></span>
+    </div>
+    <div class="timeline">
+      <div class="timeline-head"><div><p class="kicker">FAIRE DÉFILER LE TEMPS</p><span>Une journée fictive</span></div><output id="time-output" for="hour">10:00</output></div>
+      <input id="hour" type="range" min="0" max="23" step="1" value="10" aria-label="Heure de la simulation" aria-valuetext="10 heures">
+      <div class="ticks" aria-hidden="true"><span>00 h</span><span>06 h</span><span>12 h</span><span>18 h</span><span>23 h</span></div>
+    </div>
+    <div class="disclaimer"><svg><use href="#i-info"/></svg><p><strong>Une simulation, pas une prévision.</strong> Les conditions sont fictives.</p><button id="about-link" type="button">Comprendre <span>↗</span></button></div>
+  </section>
+</main>
+
+<dialog id="places-dialog" class="modal places-dialog" aria-labelledby="places-title">
+  <div class="modal-inner">
+    <div class="modal-top"><div><p class="kicker">PRENDRE DE LA HAUTEUR</p><h2 id="places-title">Où voulez-vous <em>aller ?</em></h2></div><button class="close-modal" data-close="places-dialog" type="button" aria-label="Fermer"><svg><use href="#i-close"/></svg></button></div>
+    <label class="search-box"><svg><use href="#i-search"/></svg><input id="place-search" type="search" placeholder="Une commune, un lieu…" autocomplete="off" aria-label="Rechercher une commune en France"></label>
+    <div class="list-heading"><span id="results-heading">NOS LIEUX À EXPLORER</span><span>FRANCE</span></div>
+    <div id="place-results" class="place-results" aria-live="polite"></div>
+    <p id="search-note" class="search-note">Recherchez aussi une commune partout en France.</p>
+  </div>
+</dialog>
+<dialog id="about-dialog" class="modal about-dialog" aria-labelledby="about-title">
+  <div class="modal-inner"><div class="modal-top"><div><p class="kicker">À PROPOS</p><h2 id="about-title">Un peu de <em>contexte.</em></h2></div><button class="close-modal" data-close="about-dialog" type="button" aria-label="Fermer"><svg><use href="#i-close"/></svg></button></div>
+    <div class="about-block"><span class="about-number">01</span><div><h3>Une démonstration, pas la météo</h3><p>Le sommet du brouillard, les nuages en altitude et l’alternance jour/nuit sont inventés pour illustrer le fonctionnement. Ils ne correspondent ni à la date ni aux conditions réelles.</p></div></div>
+    <div class="about-block"><span class="about-number">02</span><div><h3>Sortir du brouillard ≠ voir le soleil</h3><p>Un sommet peut dépasser le brouillard sans être ensoleillé : d’autres nuages peuvent le couvrir, ou il peut faire nuit. Consultez des prévisions et les conditions locales avant toute sortie.</p></div></div>
+    <div class="about-block"><span class="about-number">03</span><div><h3>Un vrai relief à explorer</h3><p>Le relief est issu d’AWS Terrain Tiles et l’imagerie d’Esri. La nappe représente une altitude simulée uniforme, pas une mesure de l’étendue réelle du brouillard. Les sommets affichés sont une sélection indicative.</p></div></div>
+    <button class="primary-button" data-close="about-dialog" type="button">J’ai compris <svg><use href="#i-arrow"/></svg></button>
+  </div>
+</dialog>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
