@@ -1,18 +1,17 @@
-/* A deliberately fictional weather scenario over real imagery and terrain. */
+/* Carte réelle et prévisions horaires ; altitude du sommet du brouillard inconnue. */
 (() => {
   'use strict';
 
   const $ = (selector) => document.querySelector(selector);
   const places = [
-    { id: 'macon', name: 'Mâcon & le Mâconnais', subtitle: 'Saône-et-Loire · Bourgogne', center: [4.75, 46.29], zoom: 10.5, pitch: 55, bearing: -25, fog: 400 },
-    { id: 'chasselas', name: 'Chasselas', subtitle: 'Saône-et-Loire · Mâconnais', center: [4.719, 46.275], zoom: 11.5, pitch: 55, bearing: -25, fog: 400 },
-    { id: 'bornand', name: 'Le Grand-Bornand', subtitle: 'Haute-Savoie · Massif des Aravis', center: [6.427, 45.942], zoom: 10.8, pitch: 58, bearing: -28, fog: 1400 },
-    { id: 'chinaillon', name: 'Le Chinaillon', subtitle: 'Haute-Savoie · Grand-Bornand', center: [6.46, 45.9755], zoom: 11.2, pitch: 58, bearing: -20, fog: 1400 },
-    { id: 'savoie', name: 'Les Bauges', subtitle: 'Savoie · Alpes', center: [6.17, 45.68], zoom: 10, pitch: 56, bearing: -22, fog: 1300 },
-    { id: 'france', name: 'Toute la France', subtitle: 'Explorer le territoire', center: [2.4, 46.55], zoom: 5.2, pitch: 35, bearing: 0, fog: 1000 }
+    { id: 'macon', name: 'Mâcon', subtitle: 'Saône-et-Loire · Bourgogne', center: [4.75, 46.29], weatherCenter: [4.832, 46.306], zoom: 10.5, pitch: 55, bearing: -25 },
+    { id: 'chasselas', name: 'Chasselas', subtitle: 'Saône-et-Loire · Mâconnais', center: [4.719, 46.275], zoom: 11.5, pitch: 55, bearing: -25 },
+    { id: 'bornand', name: 'Le Grand-Bornand', subtitle: 'Haute-Savoie · Massif des Aravis', center: [6.427, 45.942], zoom: 10.8, pitch: 58, bearing: -28 },
+    { id: 'chinaillon', name: 'Le Chinaillon', subtitle: 'Haute-Savoie · Grand-Bornand', center: [6.46, 45.9755], zoom: 11.2, pitch: 58, bearing: -20 },
+    { id: 'savoie', name: 'Les Bauges', subtitle: 'Savoie · Alpes', center: [6.17, 45.68], zoom: 10, pitch: 56, bearing: -22 },
+    { id: 'france', name: 'Toute la France', subtitle: 'Explorer le territoire', center: [2.4, 46.55], zoom: 5.2, pitch: 35, bearing: 0 }
   ];
-  // Selected, indicative summits. They are shown only when their altitude exceeds
-  // the simulated fog top. This is not a comprehensive or navigational database.
+  // Sélection indicative : leur présence sur la carte ne signifie pas soleil.
   const peaks = [
     ['Roche de Solutré',493,4.71806,46.29861], ['Roche de Vergisson',487,4.715624,46.314411],
     ['Mont de Pouilly',481,4.7223,46.2874], ['Mont Saint-Romain',579,4.754634,46.492417],
@@ -27,12 +26,14 @@
     ['Mont Ventoux',1909,5.278298,44.173955], ['Pic du Midi de Bigorre',2877,0.14278,42.93639],
     ['Vignemale',3298,-0.1472,42.77389], ['Monte Cinto',2706,8.94556,42.37972]
   ];
-  const fogFactors = [.92,.92,.92,.92,.94,.98,1.04,1.08,1.08,1.04,1,.95,.9,.85,.8,.78,.8,.84,.88,.92,.95,.97,.96,.94];
   const hour = $('#hour');
   const placesDialog = $('#places-dialog');
   const aboutDialog = $('#about-dialog');
   let selected = places[0];
-  let fogAltitude = selected.fog;
+  let forecast = null;
+  let forecastAbort = null;
+  let forecastVersion = 0;
+  const forecastCache = new Map();
   let map = null;
   let currentPopup = null;
   let markerList = [];
@@ -41,18 +42,14 @@
   let queryVersion = 0;
   let mapReady = false;
   const settingsKey = 'nuages-reglages-v1';
-  const defaults = {opacity: 60, showPeaks: true, reduceMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches};
+  const defaults = {showPeaks: true, reduceMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches};
   let settings = {...defaults};
   try {
     const storedSettings = JSON.parse(localStorage.getItem(settingsKey) || '{}');
-    if (Number.isFinite(storedSettings.opacity)) settings.opacity = Math.max(0, Math.min(90, Math.round(storedSettings.opacity / 5) * 5));
     if (typeof storedSettings.showPeaks === 'boolean') settings.showPeaks = storedSettings.showPeaks;
     if (typeof storedSettings.reduceMotion === 'boolean') settings.reduceMotion = storedSettings.reduceMotion;
   } catch (error) { console.warn('Réglages indisponibles :', error); }
   function updateSettings(save = false) {
-    $('#fog-opacity').value = String(settings.opacity);
-    $('#opacity-output').value = `${settings.opacity} %`;
-    $('#fog-opacity').style.setProperty('--progress', `${settings.opacity / 90 * 100}%`);
     $('#show-peaks').checked = settings.showPeaks;
     $('#reduce-motion').checked = settings.reduceMotion;
     document.documentElement.dataset.reduceMotion = String(settings.reduceMotion);
@@ -68,7 +65,7 @@
   let favorites = [];
   try {
     const stored = JSON.parse(localStorage.getItem(favoritesKey) || '[]');
-    if (Array.isArray(stored)) favorites = stored.filter(place => place && typeof place.id === 'string' && typeof place.name === 'string' && typeof place.subtitle === 'string' && Array.isArray(place.center) && place.center.length === 2 && place.center.every(Number.isFinite) && ['zoom','pitch','bearing','fog'].every(key => Number.isFinite(place[key]))).slice(0, 30);
+    if (Array.isArray(stored)) favorites = stored.filter(place => place && typeof place.id === 'string' && typeof place.name === 'string' && typeof place.subtitle === 'string' && Array.isArray(place.center) && place.center.length === 2 && place.center.every(Number.isFinite) && ['zoom','pitch','bearing'].every(key => Number.isFinite(place[key]))).slice(0, 30).map(place => places.find(preset => preset.id === place.id) || place);
   } catch (error) { console.warn('Favoris indisponibles :', error); }
   function updateFavoriteButton() {
     const saved = favorites.some(place => place.id === selected.id);
@@ -89,48 +86,100 @@
     }
   }
 
-  function scenario() {
-    const h = Number(hour.value);
-    return {
-      hour: h,
-      top: Math.max(50, Math.round(selected.fog * fogFactors[h] / 50) * 50),
-      night: h < 7 || h >= 19,
-      highCloud: h >= 13 && h <= 16
-    };
-  }
   const formatAltitude = (n) => n.toLocaleString('fr-FR');
-  function updateScenario() {
-    const state = scenario();
-    fogAltitude = state.top;
-    $('#fog-altitude').innerHTML = `${formatAltitude(state.top)} <small>m</small>`;
-    $('#time-output').value = `${String(state.hour).padStart(2, '0')}:00`;
-    hour.setAttribute('aria-valuetext', `${state.hour} heures`);
-    hour.style.setProperty('--progress', `${state.hour / 23 * 100}%`);
-    const sky = $('#sky-status');
-    sky.classList.toggle('is-night', state.night);
-    sky.classList.toggle('is-cloudy', !state.night && state.highCloud);
-    if (state.night) {
-      $('#sky-title').textContent = 'C’est la nuit dans ce scénario';
-      $('#sky-description').textContent = 'Pas de soleil, même au-dessus';
-      $('#sky-svg use').setAttribute('href', '#i-moon');
-    } else if (state.highCloud) {
-      $('#sky-title').textContent = 'Soleil incertain au-dessus';
-      $('#sky-description').textContent = 'D’autres nuages peuvent le masquer';
-      $('#sky-svg use').setAttribute('href', '#i-cloud');
-    } else {
-      $('#sky-title').textContent = 'Soleil possible au-dessus';
-      $('#sky-description').textContent = 'Si aucun nuage ne le masque';
-      $('#sky-svg use').setAttribute('href', '#i-sun');
+  function localDate(time, timezone, options) {
+    try { return new Intl.DateTimeFormat('fr-FR', {...options, timeZone: timezone}).format(new Date(time * 1000)); }
+    catch (_) { return new Intl.DateTimeFormat('fr-FR', options).format(new Date(time * 1000)); }
+  }
+  function formatHour(time, timezone) {
+    return localDate(time, timezone, {hour:'2-digit', minute:'2-digit', hourCycle:'h23'}).replace('h', ':').replace(/\s/g, '');
+  }
+  function updateWeather() {
+    if (!forecast) return;
+    const index = Math.min(Number(hour.value), forecast.hours.length - 1);
+    const current = forecast.hours[index];
+    const status = WeatherForecast.assess(current);
+    const timeLabel = formatHour(current.time, forecast.timezone);
+    $('#time-output').value = timeLabel;
+    $('#forecast-day').textContent = localDate(current.time, forecast.timezone, {weekday:'short', day:'numeric', month:'short'}) + ' · heure locale';
+    hour.setAttribute('aria-valuetext', `${$('#forecast-day').textContent}, ${timeLabel}`);
+    hour.style.setProperty('--progress', `${index / Math.max(1, Number(hour.max)) * 100}%`);
+    $('#fog-status').textContent = status.fog;
+    const low = current.cloud_cover_low;
+    $('#fog-altitude').innerHTML = low === null ? '—' : `${Math.round(low)} <small>%</small>`;
+    $('#sky-title').textContent = status.sky;
+    $('#sky-description').textContent = status.detail;
+    $('#sky-svg use').setAttribute('href', `#i-${status.icon}`);
+    $('#sky-status').classList.toggle('is-night', status.kind === 'night');
+    $('#sky-status').classList.toggle('is-cloudy', status.kind === 'cloudy');
+    const last = Number(hour.max);
+    document.querySelectorAll('#ticks span').forEach((tick, i) => {
+      const slot = forecast.hours[Math.round(last * i / 4)];
+      tick.textContent = slot ? formatHour(slot.time, forecast.timezone) : '—';
+    });
+    const received = localDate(forecast.fetchedAt / 1000, forecast.timezone, {hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
+    $('#forecast-source').innerHTML = `<strong>Open-Meteo · reçue à ${received}.</strong> Prévision locale approximative.`;
+  }
+  function setWeatherPending(message) {
+    forecast = null;
+    hour.disabled = true;
+    $('#time-output').value = '--:--';
+    $('#forecast-day').textContent = message;
+    $('#fog-status').textContent = message;
+    $('#fog-altitude').textContent = '—';
+    $('#sky-title').textContent = 'Ensoleillement inconnu';
+    $('#sky-description').textContent = 'Sommet du brouillard indisponible';
+    $('#sky-svg use').setAttribute('href', '#i-cloud');
+    $('#sky-status').classList.remove('is-night');
+    $('#sky-status').classList.add('is-cloudy');
+    $('#forecast-source').textContent = 'Aucune prévision disponible pour ce lieu.';
+    document.querySelectorAll('#ticks span').forEach(tick => tick.textContent = '—');
+  }
+  async function loadWeather(place, preserveTime = null) {
+    const version = ++forecastVersion;
+    if (forecastAbort) forecastAbort.abort();
+    forecastAbort = null;
+    $('#weather-retry').hidden = true;
+    if (place.id === 'france') {
+      setWeatherPending('Choisissez un lieu sur la carte');
+      return;
     }
-    updateMarkers();
-    if (currentPopup) { currentPopup.remove(); currentPopup = null; }
-    if (map) map.triggerRepaint();
+    setWeatherPending('Chargement météo…');
+    const point = place.weatherCenter || place.center;
+    const key = `${point[0].toFixed(4)},${point[1].toFixed(4)},${place.elevation ?? ''}`;
+    try {
+      let data = forecastCache.get(key);
+      if (!data || Date.now() - data.fetchedAt > 10 * 60 * 1000) {
+        forecastAbort = new AbortController();
+        const controller = forecastAbort;
+        const timeout = setTimeout(() => controller.abort('timeout'), 15000);
+        try {
+          const response = await fetch(WeatherForecast.urlFor(place), {signal: controller.signal, cache:'no-store'});
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          data = WeatherForecast.parse(await response.json());
+          forecastCache.set(key, data);
+        } finally { clearTimeout(timeout); }
+      }
+      if (version !== forecastVersion) return;
+      forecast = data;
+      hour.max = String(Math.min(23, data.hours.length - 1));
+      const previousIndex = preserveTime === null ? -1 : data.hours.findIndex(entry => entry.time === preserveTime);
+      hour.value = String(previousIndex >= 0 && previousIndex <= Number(hour.max) ? previousIndex : 0);
+      hour.disabled = false;
+      updateWeather();
+    } catch (error) {
+      if (version !== forecastVersion) return;
+      console.warn('Prévisions météo indisponibles :', error);
+      setWeatherPending('Prévisions indisponibles');
+      $('#sky-description').textContent = 'Vérifiez votre connexion puis réessayez';
+      $('#weather-retry').hidden = false;
+    }
   }
   function updateMarkers() {
     const zoom = map ? map.getZoom() : 0;
     const occupied = [];
     markerList.forEach(({ element, altitude, coordinates }) => {
-      let visible = settings.showPeaks && altitude > fogAltitude && zoom >= 7.8;
+      let visible = settings.showPeaks && zoom >= 7.8;
       if (visible && map) {
         const point = map.project(coordinates);
         visible = point.x > -80 && point.x < map.getContainer().clientWidth + 80 && point.y > -30 && point.y < map.getContainer().clientHeight + 40;
@@ -151,10 +200,11 @@
     if (map) map.setPadding(paddingForViewport());
   }
   function moveTo(place) {
+    const chosenTime = forecast?.hours[Number(hour.value)]?.time ?? null;
     selected = place;
     $('#place-name').textContent = place.name;
     updateFavoriteButton();
-    updateScenario();
+    loadWeather(place, chosenTime);
     if (map) {
       map.flyTo({center: place.center, zoom: place.zoom, pitch: place.pitch, bearing: place.bearing, duration: settings.reduceMotion ? 0 : 1800, essential: true});
       updatePitchButton(place.pitch);
@@ -164,67 +214,6 @@
     const threeDimensional = pitch > 20;
     $('#toggle-pitch').textContent = threeDimensional ? '3D' : '2D';
     $('#toggle-pitch').setAttribute('aria-label', threeDimensional ? 'Passer en vue de dessus' : 'Passer en vue 3D');
-  }
-
-  // One translucent surface at the selected top altitude. Terrain depth testing
-  // lets the true terrain protrude through it instead of drawing an image overlay.
-  function createFogLayer() {
-    return {
-      id: 'simulated-fog', type: 'custom', renderingMode: '3d',
-      onAdd(mapInstance, gl) {
-        this.map = mapInstance;
-        const vertex = `attribute vec3 a_pos; uniform mat4 u_matrix; varying vec2 v_pos;
-          void main() { v_pos = a_pos.xy; gl_Position = u_matrix * vec4(a_pos, 1.0); }`;
-        const fragment = `precision mediump float; varying vec2 v_pos; uniform float u_opacity;
-          void main() { float pattern = sin(v_pos.x * 14000.0) * sin(v_pos.y * 15000.0);
-          gl_FragColor = vec4(0.96, 0.985, 0.965, clamp(u_opacity * (1.0 + pattern * 0.04), 0.0, 1.0)); }`;
-        const compile = (type, source) => {
-          const shader = gl.createShader(type);
-          gl.shaderSource(shader, source);
-          gl.compileShader(shader);
-          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
-          return shader;
-        };
-        this.vertexShader = compile(gl.VERTEX_SHADER, vertex);
-        this.fragmentShader = compile(gl.FRAGMENT_SHADER, fragment);
-        this.program = gl.createProgram();
-        gl.attachShader(this.program, this.vertexShader);
-        gl.attachShader(this.program, this.fragmentShader);
-        gl.linkProgram(this.program);
-        if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(this.program));
-        this.buffer = gl.createBuffer();
-      },
-      render(gl, matrix) {
-        // MapLibre GL JS 4.7.1 draws custom layers relative to the terrain
-        // elevation at the camera centre. Compensate that offset so that the
-        // simulated top is an elevation above sea level, not above the valley.
-        const centerElevation = this.map.transform.elevation || 0;
-        const altitude = maplibregl.MercatorCoordinate.fromLngLat(this.map.getCenter(), fogAltitude - centerElevation).z;
-        const center = this.map.getCenter();
-        const west = center.lng - 25, east = center.lng + 25;
-        const south = Math.max(-85, center.lat - 20), north = Math.min(85, center.lat + 20);
-        const bounds = [[west,south], [east,south], [west,north], [east,north]].map(([lng, lat]) => maplibregl.MercatorCoordinate.fromLngLat([lng, lat]));
-        const vertices = new Float32Array(bounds.flatMap((p) => [p.x, p.y, altitude]));
-        gl.useProgram(this.program);
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-        gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW);
-        const position = gl.getAttribLocation(this.program, 'a_pos');
-        gl.enableVertexAttribArray(position);
-        gl.vertexAttribPointer(position, 3, gl.FLOAT, false, 0, 0);
-        gl.uniformMatrix4fv(gl.getUniformLocation(this.program, 'u_matrix'), false, matrix);
-        gl.uniform1f(gl.getUniformLocation(this.program, 'u_opacity'), settings.opacity / 100);
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        gl.enable(gl.DEPTH_TEST);
-        gl.depthMask(false);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        gl.depthMask(true);
-      },
-      onRemove(mapInstance, gl) {
-        gl.deleteBuffer(this.buffer); gl.deleteProgram(this.program);
-        gl.deleteShader(this.vertexShader); gl.deleteShader(this.fragmentShader);
-      }
-    };
   }
 
   function setupMap() {
@@ -252,7 +241,6 @@
       map.on('load', () => {
         try {
           map.setTerrain({source: 'terrain', exaggeration: 1});
-          map.addLayer(createFogLayer());
           peaks.forEach(([name, altitude, lng, lat]) => {
             const element = document.createElement('button');
             element.className = 'peak';
@@ -269,17 +257,20 @@
               const content = document.createElement('div');
               const title = document.createElement('div'); title.className = 'popup-title'; title.textContent = name;
               const alt = document.createElement('div'); alt.className = 'popup-alt'; alt.textContent = `Altitude indicative : ${formatAltitude(altitude)} m`;
-              const note = document.createElement('div'); note.className = 'popup-note'; note.textContent = 'Au-dessus du sommet simulé du brouillard.';
-              content.append(title, alt, note);
+              const note = document.createElement('div'); note.className = 'popup-note'; note.textContent = 'Prévision du modèle proche du sommet, pas une mesure sur place.';
+              const button = document.createElement('button'); button.className = 'popup-weather'; button.type = 'button'; button.textContent = 'Voir la météo ici';
+              button.addEventListener('click', event => { event.stopPropagation(); if (currentPopup) currentPopup.remove(); moveTo({id:`summit-${lng}-${lat}`, name, subtitle:`Sommet · ${formatAltitude(altitude)} m`, center:[lng,lat], elevation:altitude, zoom:11.5, pitch:55, bearing:-20}); });
+              content.append(title, alt, note, button);
               currentPopup = new maplibregl.Popup({offset: 18}).setLngLat([lng,lat]).setDOMContent(content).addTo(map);
             });
             const marker = new maplibregl.Marker({element, anchor: 'bottom'}).setLngLat([lng,lat]).addTo(map);
+            element.setAttribute('aria-label', `${name}, ${formatAltitude(altitude)} mètres`);
             markerList.push({element, altitude, marker, coordinates: [lng,lat]});
           });
           mapReady = true;
           $('#map-loading').hidden = true;
           $('#map-error').hidden = true;
-          updateScenario();
+          updateMarkers();
         } catch (error) {
           console.error('Erreur de relief :', error);
           $('#map-loading').hidden = true;
@@ -287,6 +278,15 @@
         }
       });
       map.on('move', updateMarkers);
+      map.on('click', event => {
+        const {lng, lat} = event.lngLat.wrap();
+        if (Math.abs(lat) > 85) return;
+        const latLabel = Math.abs(lat).toFixed(3) + '° ' + (lat >= 0 ? 'N' : 'S');
+        const lngLabel = Math.abs(lng).toFixed(3) + '° ' + (lng >= 0 ? 'E' : 'O');
+        const place = {id:`point-${lng.toFixed(4)}-${lat.toFixed(4)}`, name:'Point sur la carte', subtitle:`${latLabel} · ${lngLabel}`, center:[lng,lat], zoom:Math.max(9, map.getZoom()), pitch:map.getPitch(), bearing:map.getBearing()};
+        const chosenTime = forecast?.hours[Number(hour.value)]?.time ?? null;
+        selected = place; $('#place-name').textContent = place.name; updateFavoriteButton(); loadWeather(place, chosenTime);
+      });
       map.on('pitchend', () => updatePitchButton(map.getPitch()));
       map.on('error', (event) => console.warn('Chargement de la carte :', event.error));
       setTimeout(() => { if (!mapReady) { $('#map-loading').hidden = true; $('#map-error').hidden = false; } }, 25000);
@@ -317,11 +317,6 @@
     const container = $('#place-results'); container.replaceChildren(...list.map(makePlaceOption));
     $('#search-note').textContent = note;
   }
-  function fogForCoordinates(lng, lat) {
-    if (lng > 5.6 && lat > 44 && lat < 47) return 1400;
-    if (lat < 43.5 && lng < 3.5) return 1200;
-    return 400;
-  }
   async function searchPlaces(query, version) {
     const allLocal = [...favorites, ...places.filter(place => !favorites.some(saved => saved.id === place.id))];
     const matching = allLocal.filter(place => normalize(`${place.name} ${place.subtitle}`).includes(normalize(query)));
@@ -339,7 +334,7 @@
       if (version !== queryVersion) return;
       const results = (data.features || []).filter(item => item.geometry?.coordinates && item.properties?.city).map(item => {
         const [lng, lat] = item.geometry.coordinates;
-        return {id: `search-${item.properties.id}`, name: item.properties.city, subtitle: item.properties.context || item.properties.label, center: [lng,lat], zoom: 10.5, pitch: 55, bearing: -20, fog: fogForCoordinates(lng,lat)};
+        return {id: `search-${item.properties.id}`, name: item.properties.city, subtitle: item.properties.context || item.properties.label, center: [lng,lat], zoom: 10.5, pitch: 55, bearing: -20};
       });
       const unique = results.filter(result => !matching.some(place => normalize(place.name) === normalize(result.name)));
       const all = [...matching, ...unique];
@@ -367,7 +362,6 @@
   });
   const settingsDialog = $('#settings-dialog');
   $('#open-settings').addEventListener('click', () => settingsDialog.showModal());
-  $('#fog-opacity').addEventListener('input', event => { settings.opacity = Number(event.target.value); updateSettings(true); });
   $('#show-peaks').addEventListener('change', event => { settings.showPeaks = event.target.checked; updateSettings(true); });
   $('#reduce-motion').addEventListener('change', event => { settings.reduceMotion = event.target.checked; updateSettings(true); });
   $('#reset-settings').addEventListener('click', () => { settings = {...defaults}; updateSettings(true); });
@@ -392,14 +386,15 @@
   $('#zoom-out').addEventListener('click', () => map?.zoomOut());
   $('#reset-view').addEventListener('click', () => { if (map) map.flyTo({center:selected.center, zoom:selected.zoom, pitch:selected.pitch, bearing:selected.bearing, duration: settings.reduceMotion ? 0 : 1200}); });
   $('#toggle-pitch').addEventListener('click', () => { if (map) map.easeTo({pitch:map.getPitch() > 20 ? 0 : 58, duration:settings.reduceMotion ? 0 : 600}); });
-  hour.addEventListener('input', updateScenario);
+  hour.addEventListener('input', updateWeather);
+  $('#weather-retry').addEventListener('click', () => loadWeather(selected));
   window.addEventListener('resize', refreshPadding);
   if (document.fonts) document.fonts.ready.then(refreshPadding);
   function updateConnectivity() {
     $('#offline-banner').hidden = navigator.onLine;
     if (!navigator.onLine) $('#map-loading').hidden = true;
   }
-  window.addEventListener('online', updateConnectivity);
+  window.addEventListener('online', () => { updateConnectivity(); loadWeather(selected); });
   window.addEventListener('offline', updateConnectivity);
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Mode hors connexion indisponible :', error)));
@@ -408,5 +403,6 @@
   updateSettings();
   updateFavoriteButton();
   updateConnectivity();
-  updateScenario();
+  loadWeather(selected);
+  setInterval(() => { if (document.visibilityState === 'visible' && navigator.onLine) loadWeather(selected, forecast?.hours[Number(hour.value)]?.time ?? null); }, 15 * 60 * 1000);
 })();

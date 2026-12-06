@@ -1,18 +1,18 @@
 /* Cache only our own interface. Map imagery, elevations and geocoding are not
    cached: the map needs a connection, and external providers retain control. */
-const CACHE = 'nuages-shell-v4';
+const CACHE = 'nuages-shell-v5';
 const SHELL = [
-  './', './index.html', './style.css', './app.js', './manifest.webmanifest',
+  './', './index.html', './style.css', './weather.js', './app.js', './manifest.webmanifest',
   './favicon.svg', './credits.html', './privacy.html', './icons/icon-192.png', './icons/icon-512.png',
   './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
   './vendor/maplibre-gl.js', './vendor/maplibre-gl.css', './vendor/dm-sans.woff2',
   './vendor/dm-serif.woff2', './vendor/dm-serif-italic.woff2'
 ];
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)));
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
-  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('nuages-shell-') && key !== CACHE).map(key => caches.delete(key)))));
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('nuages-shell-') && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', event => {
   const request = event.request;

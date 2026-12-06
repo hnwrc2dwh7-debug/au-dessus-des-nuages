@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Au-dessus">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-  <meta name="description" content="Explorez le relief et imaginez où passer au-dessus du brouillard. Une simulation interactive, pas une prévision météo.">
+  <meta name="description" content="Explorez le relief français et consultez les prévisions météo heure par heure. Le sommet du brouillard reste inconnu lorsque la donnée manque.">
   <title>Au-dessus des nuages — Explorer le relief</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="vendor/maplibre-gl.css">
@@ -40,13 +40,13 @@
       <span class="brand-mark" aria-hidden="true"><svg><use href="#i-sun"/></svg><span></span></span>
       <div class="brand-copy"><strong>au-dessus <em>des nuages</em></strong><small>LE SOLEIL EST PEUT-ÊTRE PLUS HAUT</small></div>
     </div>
-    <button class="simulation-badge" id="about-badge" type="button"><span></span> SIMULATION <svg><use href="#i-info"/></svg></button>
+    <button class="simulation-badge" id="about-badge" type="button"><span></span> MÉTÉO <svg><use href="#i-info"/></svg></button>
   </header>
 
   <div class="search-wrap">
     <button id="open-places" class="place-trigger" type="button" aria-haspopup="dialog">
       <span class="place-icon"><svg><use href="#i-pin"/></svg></span>
-      <span class="place-copy"><small>EXPLORER UN LIEU</small><strong id="place-name">Mâcon &amp; le Mâconnais</strong></span>
+      <span class="place-copy"><small>EXPLORER UN LIEU</small><strong id="place-name">Mâcon</strong></span>
       <svg class="trigger-arrow"><use href="#i-chevron"/></svg>
     </button>
   </div>
@@ -57,7 +57,7 @@
     <button class="map-control dimension" id="toggle-pitch" type="button" aria-label="Passer en vue de dessus" title="Changer l’inclinaison">3D</button>
     <button class="map-control" id="open-settings" type="button" aria-label="Ouvrir les réglages" title="Réglages"><svg><use href="#i-settings"/></svg></button>
   </div>
-  <div class="map-caption"><span class="caption-dot"></span> RELIEF 3D <span class="caption-divider"></span> Deux doigts pour tourner et incliner</div>
+  <div class="map-caption"><span class="caption-dot"></span> RELIEF 3D <span class="caption-divider"></span> Touchez un sommet pour sa météo</div>
   <div class="map-error" id="map-error" role="status" hidden><strong>La carte ne s’affiche pas.</strong> Vérifiez votre connexion, puis rechargez la page.</div>
   <div class="map-loading" id="map-loading"><span></span> Chargement du relief…</div>
   <div class="offline-banner" id="offline-banner" role="status" hidden>Hors connexion · La carte et la recherche nécessitent Internet</div>
@@ -65,25 +65,25 @@
   <section class="sheet" aria-labelledby="sheet-title">
     <div class="sheet-handle" aria-hidden="true"></div>
     <div class="sheet-heading">
-      <div><p class="kicker">IMAGINONS LA JOURNÉE</p><h1 id="sheet-title">Chercher le <em>soleil.</em></h1></div>
+      <div><p class="kicker">PRÉVISIONS AU LIEU CHOISI</p><h1 id="sheet-title">Chercher le <em>soleil.</em></h1></div>
       <button class="save-place" id="save-place" type="button" aria-label="Enregistrer ce lieu dans mes favoris" aria-pressed="false" title="Enregistrer ce lieu"><svg><use href="#i-star"/></svg></button>
     </div>
     <div class="fog-card">
       <div class="fog-icon" aria-hidden="true"><svg><use href="#i-cloud"/></svg></div>
-      <div class="fog-label"><strong>Sommet du brouillard</strong><span>Altitude simulée</span></div>
-      <div class="fog-value"><span>environ</span><strong id="fog-altitude">400 <small>m</small></strong></div>
+      <div class="fog-label"><strong id="fog-status">Chargement météo…</strong><span>Sommet du brouillard : altitude inconnue</span></div>
+      <div class="fog-value"><span>nuages bas</span><strong id="fog-altitude">—</strong></div>
     </div>
     <div class="sky-status" id="sky-status" aria-live="polite">
       <span class="sky-icon"><svg id="sky-svg"><use href="#i-sun"/></svg></span>
-      <span class="sky-copy"><strong id="sky-title">Soleil possible au-dessus</strong><span id="sky-description">Si aucun nuage ne le masque</span></span>
+      <span class="sky-copy"><strong id="sky-title">Chargement des prévisions…</strong><span id="sky-description">Météo au lieu sélectionné</span></span>
       <span class="sky-bullet"></span>
     </div>
     <div class="timeline">
-      <div class="timeline-head"><div><p class="kicker">FAIRE DÉFILER LE TEMPS</p><span>Une journée fictive</span></div><output id="time-output" for="hour">10:00</output></div>
-      <input id="hour" type="range" min="0" max="23" step="1" value="10" aria-label="Heure de la simulation" aria-valuetext="10 heures">
-      <div class="ticks" aria-hidden="true"><span>00 h</span><span>06 h</span><span>12 h</span><span>18 h</span><span>23 h</span></div>
+      <div class="timeline-head"><div><p class="kicker">PRÉVISIONS HEURE PAR HEURE</p><span id="forecast-day">En attente des données</span></div><output id="time-output" for="hour">--:--</output></div>
+      <input id="hour" type="range" min="0" max="23" step="1" value="0" aria-label="Heure des prévisions météo" disabled>
+      <div class="ticks" id="ticks" aria-hidden="true"><span>—</span><span>—</span><span>—</span><span>—</span><span>—</span></div>
     </div>
-    <div class="disclaimer"><svg><use href="#i-info"/></svg><p><strong>Simulation, pas une prévision.</strong> Gratuit, sans abonnement.</p><button id="about-link" type="button">Infos</button><button id="install-link" type="button">Installer</button></div>
+    <div class="disclaimer"><svg><use href="#i-info"/></svg><p id="forecast-source"><strong>Prévisions : Open-Meteo.</strong> Brouillard en vallée difficile à prévoir.</p><button id="weather-retry" type="button" hidden>Réessayer</button><button id="about-link" type="button">Infos</button><button id="install-link" type="button">Installer</button></div>
   </section>
 </main>
 
@@ -98,17 +98,17 @@
 </dialog>
 <dialog id="about-dialog" class="modal about-dialog" aria-labelledby="about-title">
   <div class="modal-inner"><div class="modal-top"><div><p class="kicker">À PROPOS</p><h2 id="about-title">Un peu de <em>contexte.</em></h2></div><button class="close-modal" data-close="about-dialog" type="button" aria-label="Fermer"><svg><use href="#i-close"/></svg></button></div>
-    <div class="about-block"><span class="about-number">01</span><div><h3>Une démonstration, pas la météo</h3><p>Le sommet du brouillard, les nuages en altitude et l’alternance jour/nuit sont inventés pour illustrer le fonctionnement. Ils ne correspondent ni à la date ni aux conditions réelles.</p></div></div>
-    <div class="about-block"><span class="about-number">02</span><div><h3>Sortir du brouillard ≠ voir le soleil</h3><p>Un sommet peut dépasser le brouillard sans être ensoleillé : d’autres nuages peuvent le couvrir, ou il peut faire nuit. Consultez des prévisions et les conditions locales avant toute sortie.</p></div></div>
-    <div class="about-block"><span class="about-number">03</span><div><h3>Un vrai relief à explorer</h3><p>Le relief est issu d’AWS Terrain Tiles et les photographies aériennes de l’IGN. La nappe représente une altitude simulée uniforme, pas une mesure de l’étendue réelle du brouillard. Les sommets affichés sont une sélection indicative. <a href="credits.html">Sources et crédits détaillés</a>.</p></div></div>
+    <div class="about-block"><span class="about-number">01</span><div><h3>Des prévisions météo réelles</h3><p>Les données horaires proviennent d’Open-Meteo et de modèles météorologiques, notamment Météo-France. Ce sont des prévisions pour une maille autour du lieu choisi, pas des observations exactes sur place. L’heure est celle du lieu.</p></div></div>
+    <div class="about-block"><span class="about-number">02</span><div><h3>Sommet du brouillard inconnu</h3><p>La source météo utilisée ne fournit pas de hauteur fiable du sommet du brouillard. La nappe n’est donc pas dessinée et aucun sommet n’est présenté comme étant au-dessus. Un modèle peut manquer le brouillard local ou des nuages au-dessus ; consultez les conditions et webcams avant de partir.</p></div></div>
+    <div class="about-block"><span class="about-number">03</span><div><h3>Un vrai relief à explorer</h3><p>Le relief est issu d’AWS Terrain Tiles et les photographies aériennes de l’IGN. Les sommets affichés sont une sélection indicative : touchez-en un pour obtenir une prévision à cet endroit. La maille du modèle peut ne pas représenter le sommet exact. <a href="credits.html">Sources et crédits détaillés</a>.</p></div></div>
     <a class="privacy-link" href="privacy.html">Données et confidentialité</a>
     <button class="primary-button" data-close="about-dialog" type="button">J’ai compris <svg><use href="#i-arrow"/></svg></button>
   </div>
 </dialog>
 <dialog id="settings-dialog" class="modal about-dialog settings-dialog" aria-labelledby="settings-title">
  <div class="modal-inner"><div class="modal-top"><div><p class="kicker">VOTRE CARTE, À VOTRE RYTHME</p><h2 id="settings-title">Vos <em>réglages.</em></h2></div><button class="close-modal" data-close="settings-dialog" type="button" aria-label="Fermer"><svg><use href="#i-close"/></svg></button></div>
- <div class="setting-row setting-column"><div class="setting-title"><label for="fog-opacity">Intensité du brouillard</label><output id="opacity-output" for="fog-opacity">60 %</output></div><p>Ajustez la transparence de la nappe simulée.</p><input id="fog-opacity" type="range" min="0" max="90" value="60" step="5" aria-label="Intensité du brouillard"></div>
- <label class="setting-row setting-switch"><span><strong>Afficher les sommets</strong><small>Les sommets qui dépassent la nappe</small></span><input id="show-peaks" type="checkbox" checked role="switch"><span class="switch-ui" aria-hidden="true"></span></label>
+ <p class="settings-note">La nappe ne peut pas être affichée : son altitude réelle est inconnue.</p>
+ <label class="setting-row setting-switch"><span><strong>Afficher les sommets</strong><small>Noms et altitudes des sommets connus</small></span><input id="show-peaks" type="checkbox" checked role="switch"><span class="switch-ui" aria-hidden="true"></span></label>
  <label class="setting-row setting-switch"><span><strong>Réduire les animations</strong><small>Déplacements de carte plus courts</small></span><input id="reduce-motion" type="checkbox" role="switch"><span class="switch-ui" aria-hidden="true"></span></label>
  <p class="settings-note">Vos réglages sont enregistrés uniquement sur cet appareil.</p>
  <div class="settings-actions"><button id="reset-settings" type="button">Réinitialiser</button><button class="primary-button" data-close="settings-dialog" type="button">Terminé</button></div>
@@ -124,6 +124,7 @@
  </div>
 </dialog>
 <script src="vendor/maplibre-gl.js"></script>
+<script src="weather.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

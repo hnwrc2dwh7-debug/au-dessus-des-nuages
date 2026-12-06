@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Au-dessus des nuages",
   "short_name": "Au-dessus",
-  "description": "Explorez le relief et une simulation de brouillard, partout en France.",
+  "description": "Explorez le relief et consultez les prévisions météo en France.",
   "lang": "fr",
   "start_url": "./?source=home",
   "scope": "./",
@@ -10,8 +10,23 @@
   "background_color": "#183c36",
   "theme_color": "#183c36",
   "icons": [
-    {"src":"icons/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
-    {"src":"icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any"},
-    {"src":"icons/icon-maskable-512.png","sizes":"512x512","type":"image/png","purpose":"maskable"}
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }
